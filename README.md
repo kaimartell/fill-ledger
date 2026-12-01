@@ -9,3 +9,13 @@ The initial archive starts January 4, 2021. Survey dates, prices in US dollars p
 ## Build
 
 Run `python3 build.py` for a local preview in `dist/`. For production, set `SITE_URL` to the verified public origin when building. Run `python3 -m unittest discover -s tests` before release.
+
+## Refresh
+
+Run `python3 refresh.py` to fetch the official historical series. The command validates all 20 series and builds the site from the candidate archive before replacing `data/history.json`. If a source fails or validation rejects the data, keep the current archive and inspect the error. The GitHub workflow runs Wednesdays and Thursdays at 20:23 UTC on the public main branch. It pushes only a validated archive change.
+
+Run `node --test tests/compare.test.js` for the price comparison tests.
+
+## Hosting
+
+For Git-backed Cloudflare Pages, use `main` as the production branch, `python3 build.py` as the build command and `dist` as the output directory. Set production `SITE_URL` to the assigned public URL. Verify a manual workflow and the first scheduled data change. If publication serves incorrect data, roll back to the preceding Pages deployment and fix or revert the source commit on main.
