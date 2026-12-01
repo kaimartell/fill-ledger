@@ -1,0 +1,8 @@
+dist/
+.DS_Store
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.openai-local/
+*.tar.gz
