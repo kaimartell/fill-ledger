@@ -113,6 +113,8 @@ def shell(title, desc, content, route, base, release, *, model=None, dataset=Non
     prefix = "../" * len(route.strip("/").split("/")) if route.strip("/") else "./"
     canonical = base + route if base else ""
     seo = f'<link rel="canonical" href="{escape(canonical)}"><meta property="og:url" content="{escape(canonical)}">' if base else '<meta name="robots" content="noindex,follow">'
+    if route == "/" and base == "https://fill-ledger.pages.dev":
+        seo += '<meta name="google-site-verification" content="LD92lyF1XmwgBOnWOM5zxcOJWjHwifJhGuU_inhjOyo">'
     if dataset and base:
         structured = {"@context":"https://schema.org","@type":"Dataset","name":title,"description":desc,"url":canonical,
                       "creator":{"@type":"Organization","name":"Fill Ledger"},"isBasedOn":[OIL,PROPANE],"isAccessibleForFree":True,
@@ -277,7 +279,8 @@ def method(release,base,model):
 <p>The difference per gallon equals the receipt price minus the survey average. Entering gallons also gives the dollar difference for that delivery. A state average combines suppliers and contracts. Differences can reflect local freight, tank arrangements, account terms and quantity. Oil and propane contain different amounts of energy per gallon.</p>
 <h2>Historical data</h2><p>Available observations span {day(first)} to {day(latest)} across the published series. Coverage varies by state and fuel. Charts align each October–March season at its first Monday and leave missing weeks blank. The CSV files include the available off-season observations. Later releases may revise earlier prices.</p>
 <p>Source: U.S. Energy Information Administration, {day(release)} release. Fill Ledger is independently published. <a href="{RIGHTS}">EIA reuse terms</a>.</p>
-<h2 id="privacy">Privacy</h2><p>The price comparison runs in your browser. The form sends no receipt data to a server and saves no entries. The site sets no advertising cookies. The hosting provider may process ordinary web requests.</p>
+<h2 id="privacy">Privacy</h2><p>The price comparison runs in your browser. The form sends no receipt data to a server and saves no entries. Cloudflare hosts the site and collects aggregate traffic and page performance through Web Analytics.</p>
+<h2>Corrections</h2><p><a href="https://github.com/kaimartell/fill-ledger/issues">Report a data or site issue</a>. Include the state, fuel and survey date. Keep receipts and account details private.</p>
 </article>'''
     return shell("Sources, method and privacy","Survey definitions, date matching, calculation methods and privacy for Fill Ledger.",content,"/method/",base,release)
 
@@ -290,6 +293,7 @@ def build(source, target, base=""):
     write(target/"index.html",index_page(model,release,base))
     write(target/"method/index.html",method(release,base,model))
     write(target/"data/heating-fuel-prices.csv",csv_data(model))
+    write(target/"status.json", json.dumps({"release": release, "latest_survey": coverage(model)}) + "\n")
     paths=["/","/method/"]
     for st, fuels in model.items():
         path = f"/states/{slug(st)}/"

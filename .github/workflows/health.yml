@@ -1,0 +1,40 @@
+name: Public site health
+on:
+  schedule:
+    - cron: '43 21 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  health:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check public routes and survey freshness
+        run: |
+          set -eu
+          origin=https://fill-ledger.pages.dev
+          for route in / /states/maine/ /method/ /robots.txt /sitemap.xml; do
+            curl -fsSL --max-time 15 --retry 2 --output /dev/null "$origin$route"
+          done
+          curl -fsSL --max-time 15 --retry 2 "$origin/status.json" -o status.json
+          python3 - <<'PY'
+          from datetime import date, timedelta
+          import json
+          from pathlib import Path
+
+          status = json.loads(Path("status.json").read_text())
+          survey = date.fromisoformat(status["latest_survey"])
+          release = date.fromisoformat(status["release"])
+          today = date.today()
+          if not survey <= release <= today:
+              raise SystemExit(f"Invalid survey or release date: {status}")
+          october = date(today.year, 10, 1)
+          first_monday = october + timedelta(days=(-october.weekday()) % 7)
+          in_season = today.month <= 3 or today >= first_monday + timedelta(days=10)
+          if in_season and (today - survey).days > 10:
+              raise SystemExit(f"Latest published EIA survey is stale: {survey}")
+          print(f"Latest public observation {survey}, EIA release {release}")
+          PY
