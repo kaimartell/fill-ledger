@@ -1,0 +1,59 @@
+import csv
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from urllib.parse import urlsplit
+import xml.etree.ElementTree as ET
+
+from build import ROOT, build
+
+
+class BuildTest(unittest.TestCase):
+    def test_public_routes_and_csv_use_the_same_observations(self):
+        source = ROOT / "data/history.json"
+        records = json.loads(source.read_text())["series"]
+        expected = {
+            (series["state"], series["fuel"], day, f"{price:.3f}")
+            for series in records
+            if series["state"] != "US"
+            for day, price in series["points"]
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            origin = "https://example.com"
+            page_count = build(source, output, origin)
+
+            sitemap = ET.parse(output / "sitemap.xml").getroot()
+            pages = list(output.rglob("*.html"))
+            self.assertEqual(page_count, len(sitemap))
+            self.assertEqual(page_count, len(pages))
+            self.assertIn(f"Sitemap: {origin}/sitemap.xml", (output / "robots.txt").read_text())
+
+            prices = output / "data/heating-fuel-prices.csv"
+            with prices.open(newline="") as stream:
+                actual = [tuple(row.values()) for row in csv.DictReader(stream)]
+            self.assertEqual(len(actual), len(expected))
+            self.assertEqual(set(actual), expected)
+
+            for page in pages:
+                html = page.read_text()
+                self.assertNotRegex(html, r'<(?:input|select) [^>]*\bname=')
+                for link in re.findall(r'(?:href|src)="([^"]+)"', html):
+                    url = urlsplit(link)
+                    if not url.scheme and url.path:
+                        self.assertTrue((page.parent / url.path).is_file(), f"{page}: {link}")
+
+    def test_preview_disables_indexing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            build(ROOT / "data/history.json", output)
+            self.assertIn("noindex,follow", (output / "index.html").read_text())
+            self.assertIn("Disallow: /", (output / "robots.txt").read_text())
+            self.assertFalse((output / "sitemap.xml").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

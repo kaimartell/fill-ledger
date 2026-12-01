@@ -1,0 +1,22 @@
+name: Release checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test generator and ingest
+        run: python3 -m unittest discover -s tests
+      - name: Test calculator
+        run: node --test tests/compare.test.js
+      - name: Build site
+        run: python3 build.py

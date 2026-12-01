@@ -1,0 +1,38 @@
+name: Refresh EIA archive
+on:
+  schedule:
+    - cron: '23 20 * * 3,4'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fill-ledger-refresh-main
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify the release code
+        run: |
+          python3 -m unittest discover -s tests
+          node --test tests/compare.test.js
+      - name: Fetch and validate source history
+        run: python3 refresh.py
+      - name: Build validated pages
+        run: python3 build.py
+      - name: Publish the archive change
+        run: |
+          if git diff --quiet -- data/history.json; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- data/history.json
+          git commit -m "Refresh residential fuel prices from EIA"
+          git push origin HEAD:main
