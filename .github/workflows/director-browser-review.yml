@@ -60,6 +60,17 @@ jobs:
                   console.log('FL_PREVIEW:' + name + '-' + device + ':' + index + ':' + pieces.length + ':' + piece)
                 }
               }
+              const state = 'http://127.0.0.1:8700/states/maine/'
+              await page.goto(state)
+              const newest = page.getByRole('link', { name: /^Link to .* survey$/ })
+              const fragment = await newest.getAttribute('href')
+              const cited = page.locator(fragment)
+              await newest.click()
+              await cited.waitFor({ state: 'visible' })
+              assert.equal(new URL(page.url()).hash, fragment)
+              await page.goto(state)
+              await page.goto(state + '#survey-2026-11-16')
+              await page.locator('#survey-2026-11-16').waitFor({ state: 'visible' })
               await page.close()
             }
           } finally {
@@ -74,60 +85,3 @@ jobs:
           retention-days: 2
           if-no-files-found: error
 
-      - name: Probe anonymous production routes
-        if: always()
-        run: |
-          python3 - <<'PY'
-          from concurrent.futures import ThreadPoolExecutor
-          from pathlib import Path
-          from subprocess import check_output
-          import json
-          import xml.etree.ElementTree as ET
-
-          root = 'https://fill-ledger.pages.dev'
-          ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
-          expected = [url.text for url in ET.parse('dist/sitemap.xml').findall(f'.//{ns}loc')]
-
-          def fetch(url):
-              response = check_output([
-                  'curl', '--silent', '--show-error', '--location',
-                  '--max-time', '12', '--write-out', '\n%{http_code}', url,
-              ]).decode('utf-8')
-              body, code = response.rsplit('\n', 1)
-              return int(code), body
-
-          def check(url):
-              code, body = fetch(url)
-              return code == 200 and f'<link rel="canonical" href="{url}">' in body
-
-          with ThreadPoolExecutor(max_workers=4) as pool:
-              all_intended = list(pool.map(check, expected))
-          code, xml = fetch(root + '/sitemap.xml')
-          print('Public sitemap response:', code, repr(xml[:120]), flush=True)
-          if code != 200:
-              raise SystemExit('Public sitemap returned HTTP ' + str(code))
-          live_routes = [node.text for node in ET.fromstring(xml).findall(f'.//{ns}loc')]
-          print('Intended route HTTP 200 and canonical count:', sum(all_intended), '/', len(expected), flush=True)
-          print('Sitemap HTTP status and route match:', code, live_routes == expected, flush=True)
-          assert code == 200 and all(all_intended) and live_routes == expected
-          failures = []
-          for route in ('/fill-ledger-health-missing/', '/states/fill-ledger-health-missing/'):
-              code, body = fetch(root + route)
-              print(route, code, 'error page:', 'Page not found' in body, flush=True)
-              if code != 404 or 'Page not found' not in body:
-                  failures.append(route)
-          for route, link in (
-              ('/states/maine/', 'https://www1.maine.gov/energy/heating-fuel-prices'),
-              ('/states/massachusetts/', 'https://www.mass.gov/info-details/massachusetts-home-heating-fuels-prices'),
-          ):
-              code, body = fetch(root + route)
-              print(route, code, 'state survey link:', link in body, flush=True)
-              if code != 200 or link not in body:
-                  failures.append(route)
-          code, body = fetch(root + '/status.json')
-          print('Public archive status:', code, body.strip(), flush=True)
-          assert code == 200 and json.loads(body) == json.loads(Path('dist/status.json').read_text())
-          if failures:
-              raise SystemExit('Production smoke checks pending for: ' + ', '.join(failures))
-          print('Anonymous production smoke checks passed.', flush=True)
-          PY

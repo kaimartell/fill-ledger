@@ -69,6 +69,9 @@ figure svg { width:100%; height:auto; display:block; margin:.35rem 0 0 }
 .details-wrap { margin:1rem 0 }
 details summary { cursor:pointer; color:var(--dark); text-decoration:underline; text-underline-offset:.18em }
 details table { max-width:55rem; margin-top:.6rem }
+.details-wrap caption { text-align:left; font-size:.9rem; padding:.35rem 0 }
+.details-wrap tr:target { outline:2px solid var(--ink); outline-offset:-2px }
+.details-wrap tr[id] { scroll-margin-top:.5rem }
 .reading { max-width:50rem; margin:1.75rem 0 3rem }
 .reading h2 { margin:1.5rem 0 .5rem }
 .reading p + p { margin-top:.55rem }
