@@ -73,6 +73,21 @@ class BuildTest(unittest.TestCase):
                 page = (output / "states" / slug / "index.html").read_text()
                 self.assertIn(f'<a href="{url}">{name} state survey</a>', page)
 
+    def test_state_survey_citations_cover_every_observation_date(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            build(ROOT / "data/history.json", output, "https://example.com")
+            page = (output / "states/maine/index.html").read_text()
+            with (output / "data/maine.csv").open(newline="") as stream:
+                dates = {row["survey_date"] for row in csv.DictReader(stream)}
+            self.assertTrue(dates)
+            self.assertCountEqual(re.findall(r'id="survey-([0-9-]+)"', page), dates)
+            for day in dates:
+                self.assertIn(f'<a href="#survey-{day}"><time datetime="{day}">', page)
+            latest = max(dates)
+            self.assertIn(f'<a href="#survey-{latest}">Link to', page)
+            self.assertIn("Maine residential survey, U.S. Energy Information Administration.", page)
+
     def test_preview_disables_indexing(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)

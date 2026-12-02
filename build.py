@@ -241,16 +241,16 @@ def chart(fuel, points, year):
 <g font-family="Arial,sans-serif" font-size="13" fill="#4f5c56">{''.join(lines)}</g></svg><figcaption class="chart-foot">{legends}</figcaption></figure>'''
 
 
-def survey_table(fuels, start, end):
+def survey_table(name, fuels):
     prices = {f:dict(points) for f,points in fuels.items()}
-    dates = sorted({d for points in fuels.values() for d,_ in points if start <= d <= end and not 4 <= int(d[5:7]) <= 9},reverse=True)
+    dates = sorted({d for points in fuels.values() for d,_ in points}, reverse=True)
     if not dates:
         return ""
     rows = []
     for d in dates:
         cells = ''.join(f'<td class="num">{dollars(prices[f][d]) if d in prices.get(f, {}) else "—"}</td>' for f in FUELS)
-        rows.append(f'<tr><th scope="row">{day(d)}</th>{cells}</tr>')
-    return f'''<details class="details-wrap"><summary>Survey dates and prices</summary><table><caption class="sr">Heating-season observations in dollars per gallon</caption><thead><tr><th scope="col">Survey date</th><th scope="col" class="num">Heating oil</th><th scope="col" class="num">Propane</th></tr></thead><tbody>{''.join(rows)}</tbody></table></details>'''
+        rows.append(f'<tr id="survey-{d}"><th scope="row"><a href="#survey-{d}"><time datetime="{d}">{day(d)}</time></a></th>{cells}</tr>')
+    return f'''<details class="details-wrap"><summary>Survey dates and prices</summary><table><caption>{name} residential survey, U.S. Energy Information Administration. Dollars per gallon before tax.</caption><thead><tr><th scope="col">Survey date</th><th scope="col" class="num">Heating oil</th><th scope="col" class="num">Propane</th></tr></thead><tbody>{''.join(rows)}</tbody></table></details>'''
 
 
 def state_page(st, fuels, release, base):
@@ -272,12 +272,11 @@ def state_page(st, fuels, release, base):
     text += f'''<div class="twocol"><section><h2>State averages</h2><p class="meta">Dollars per gallon</p>
 <table><caption class="sr">{name} residential prices for {day(latest)}</caption><thead><tr><th scope="col">Fuel</th><th class="num" scope="col">Price</th><th class="num" scope="col">Week change</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 <p class="meta">Week change compares surveys seven days apart. A dash means a survey value is unavailable.</p>
-<div class="last-line"><a href="../../data/{slug(st)}.csv" download>Download {name} history (CSV)</a>{survey_link}</div></section><aside aria-label="Delivery price comparison">{form({st:fuels},latest,st)}</aside></div>'''
+<div class="last-line"><a href="#survey-{latest}">Link to {day(latest)} survey</a><a href="../../data/{slug(st)}.csv" download>Download {name} history (CSV)</a>{survey_link}</div></section><aside aria-label="Delivery price comparison">{form({st:fuels},latest,st)}</aside></div>'''
     yr = winter_year(latest)
     charts = ''.join(chart(f, fuels[f], yr) for f in FUELS if f in fuels)
-    if charts:
-        text += f'''<section class="section"><h2>Heating seasons compared</h2><p class="small">Dollars per gallon by survey week. Week 1 starts on the first Monday in October.</p>
-<div class="chartgrid">{charts}</div>{survey_table(fuels,season_start(yr-1).isoformat(),date(yr+1,3,31).isoformat())}</section>'''
+    text += f'''<section class="section"><h2>Heating seasons compared</h2><p class="small">Dollars per gallon by survey week. Week 1 starts on the first Monday in October.</p>
+<div class="chartgrid">{charts}</div>{survey_table(name, fuels)}</section>'''
     return shell(f"{name} heating oil and propane prices",f"Look up {name} residential heating fuel prices by delivery date. Compare weekly oil and propane surveys and download price history.",text,f"/states/{slug(st)}/",base,release,model={st:fuels},dataset=f"/data/{slug(st)}.csv")
 
 
