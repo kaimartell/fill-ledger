@@ -290,6 +290,7 @@ def build(source, target, base=""):
     for f in ("ledger.css","compare.js","favicon.svg"):
         (target/"assets").mkdir(parents=True,exist_ok=True)
         shutil.copyfile(ROOT/"assets"/f,target/"assets"/f)
+    shutil.copyfile(ROOT/"BingSiteAuth.xml", target/"BingSiteAuth.xml")
     write(target/"index.html",index_page(model,release,base))
     write(target/"method/index.html",method(release,base,model))
     write(target/"data/heating-fuel-prices.csv",csv_data(model))
