@@ -54,6 +54,11 @@ jobs:
                 await page.keyboard.press('Tab')
                 assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Skip to content')
                 await page.screenshot({ path: 'screenshots/' + name + '-' + device + '.png' })
+                const jpeg = await page.screenshot({ type: 'jpeg', quality: 42, scale: 'css' })
+                const pieces = jpeg.toString('base64').match(/.{1,2048}/g)
+                for (const [index, piece] of pieces.entries()) {
+                  console.log('FL_PREVIEW:' + name + '-' + device + ':' + index + ':' + pieces.length + ':' + piece)
+                }
               }
               await page.close()
             }
@@ -99,6 +104,9 @@ jobs:
           with ThreadPoolExecutor(max_workers=4) as pool:
               all_intended = list(pool.map(check, expected))
           code, xml = fetch(root + '/sitemap.xml')
+          print('Public sitemap response:', code, repr(xml[:120]), flush=True)
+          if code != 200:
+              raise SystemExit('Public sitemap returned HTTP ' + str(code))
           live_routes = [node.text for node in ET.fromstring(xml).findall(f'.//{ns}loc')]
           print('Intended route HTTP 200 and canonical count:', sum(all_intended), '/', len(expected), flush=True)
           print('Sitemap HTTP status and route match:', code, live_routes == expected, flush=True)
