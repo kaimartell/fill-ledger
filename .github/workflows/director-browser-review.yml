@@ -1,0 +1,69 @@
+name: Fill Ledger browser review
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    if: github.head_ref == 'director/fill-ledger-browser-review' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build reviewed snapshot
+        env:
+          SITE_URL: https://fill-ledger.pages.dev
+        run: python3 build.py
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install chromium --with-deps
+      - name: Capture desktop and mobile release pages
+        run: |
+          set -eu
+          python3 -m http.server 8700 --bind 127.0.0.1 --directory dist > preview.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          mkdir -p screenshots
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { chromium } from 'playwright'
+          const browser = await chromium.launch()
+          const routes = {
+            maine: ['/states/maine/', 'Maine state survey'],
+            massachusetts: ['/states/massachusetts/', 'Massachusetts state survey'],
+            missing: ['/404.html', 'Browse state fuel prices'],
+          }
+          try {
+            for (const [device, width] of [['desktop', 1200], ['mobile', 390]]) {
+              const page = await browser.newPage({ viewport: { width, height: 840 } })
+              for (const [name, [route, label]] of Object.entries(routes)) {
+                const response = await page.goto('http://127.0.0.1:8700' + route)
+                assert.equal(response.status(), 200)
+                assert.equal(await page.locator('h1').count(), 1)
+                assert.equal(await page.getByRole('link', { name: label, exact: true }).count(), 1)
+                assert.equal(await page.evaluate(() => document.styleSheets.length), 1)
+                assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+                await page.keyboard.press('Tab')
+                assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Skip to content')
+                await page.screenshot({ path: 'screenshots/' + name + '-' + device + '.png' })
+              }
+              await page.close()
+            }
+          } finally {
+            await browser.close()
+          }
+          JS
+      - name: Retain review screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: fill-ledger-browser-review
+          path: screenshots/
+          retention-days: 2
+          if-no-files-found: error

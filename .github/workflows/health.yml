@@ -19,6 +19,13 @@ jobs:
           for route in / /states/maine/ /method/; do
             curl -fsSL --max-time 15 --retry 2 --output /dev/null "$origin$route"
           done
+          for route in /fill-ledger-health-missing/ /states/fill-ledger-health-missing/; do
+            code=$(curl -sS --max-time 15 --retry 2 --output /dev/null --write-out '%{http_code}' "$origin$route")
+            if [ "$code" != 404 ]; then
+              echo "Expected 404 for $route, received $code" >&2
+              exit 1
+            fi
+          done
           for asset in robots.txt sitemap.xml BingSiteAuth.xml status.json; do
             curl -fsSL --max-time 15 --retry 2 "$origin/$asset" -o "$asset"
           done
@@ -38,6 +45,7 @@ jobs:
           required = {origin + route for route in ("/", "/states/maine/", "/method/")}
           if (sitemap.tag != f"{namespace}urlset"
               or not required.issubset(urls) or len(urls) != len(set(urls))
+              or f"{origin}/404.html" in urls or f"{origin}/404" in urls
               or any(not url or not url.startswith(f"{origin}/") for url in urls)):
               raise SystemExit("Invalid production sitemap or missing public routes")
           proof = ElementTree.parse("BingSiteAuth.xml").getroot()
