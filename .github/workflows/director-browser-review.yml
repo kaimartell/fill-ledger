@@ -9,7 +9,7 @@ permissions:
 jobs:
   browser:
     if: github.head_ref == 'director/fill-ledger-browser-review' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v6
@@ -30,6 +30,7 @@ jobs:
           python3 -m http.server 8700 --bind 127.0.0.1 --directory dist > preview.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --show-error --retry 5 --retry-connrefused --fail http://127.0.0.1:8700/ > /dev/null
           mkdir -p screenshots
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict'
@@ -67,3 +68,59 @@ jobs:
           path: screenshots/
           retention-days: 2
           if-no-files-found: error
+
+      - name: Probe anonymous production routes
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+          import json
+          import xml.etree.ElementTree as ET
+
+          root = 'https://fill-ledger.pages.dev'
+          ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+          expected = [url.text for url in ET.parse('dist/sitemap.xml').findall(f'.//{ns}loc')]
+
+          def fetch(url):
+              try:
+                  with urlopen(url, timeout=10) as r:
+                      return r.status, r.read().decode()
+              except HTTPError as failure:
+                  return failure.code, failure.read().decode()
+
+          def check(url):
+              code, body = fetch(url)
+              return code == 200 and f'<link rel="canonical" href="{url}">' in body
+
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              all_intended = list(pool.map(check, expected))
+          code, xml = fetch(root + '/sitemap.xml')
+          live_routes = [node.text for node in ET.fromstring(xml).findall(f'.//{ns}loc')]
+          print('Intended route HTTP 200 and canonical count:', sum(all_intended), '/', len(expected), flush=True)
+          print('Sitemap HTTP status and route match:', code, live_routes == expected, flush=True)
+          assert code == 200 and all(all_intended) and live_routes == expected
+          failures = []
+          for route in ('/fill-ledger-health-missing/', '/states/fill-ledger-health-missing/'):
+              code, body = fetch(root + route)
+              print(route, code, 'error page:', 'Page not found' in body, flush=True)
+              if code != 404 or 'Page not found' not in body:
+                  failures.append(route)
+          for route, link in (
+              ('/states/maine/', 'https://www1.maine.gov/energy/heating-fuel-prices'),
+              ('/states/massachusetts/', 'https://www.mass.gov/info-details/massachusetts-home-heating-fuels-prices'),
+          ):
+              code, body = fetch(root + route)
+              print(route, code, 'state survey link:', link in body, flush=True)
+              if code != 200 or link not in body:
+                  failures.append(route)
+          code, body = fetch(root + '/status.json')
+          print('Public archive status:', code, body.strip(), flush=True)
+          assert code == 200 and json.loads(body) == json.loads(Path('dist/status.json').read_text())
+          if failures:
+              raise SystemExit('Production smoke checks pending for: ' + ', '.join(failures))
+          print('Anonymous production smoke checks passed.', flush=True)
+          PY
