@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from refresh import PATH, parse_history, refresh, refreshed
 
@@ -50,6 +51,28 @@ class RefreshTest(unittest.TestCase):
     def test_rejects_an_incomplete_series(self):
         with self.assertRaisesRegex(ValueError, "History shrank"):
             refreshed(self.saved, lambda url: eia_page(self.sources[url][-8:], self.release))
+
+    def test_revision_replaces_archive_only_after_a_successful_build(self):
+        source, original_points = next(iter(self.sources.items()))
+        when, price = original_points[0]
+        revised_points = [[when, round(price + 0.001, 3)], *original_points[1:]]
+
+        def get(url):
+            return eia_page(revised_points if url == source else self.sources[url], self.release)
+
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "history.json"
+            original = PATH.read_bytes()
+            archive.write_bytes(original)
+            with patch("refresh.build", side_effect=OSError("Build interrupted")):
+                with self.assertRaisesRegex(OSError, "Build interrupted"):
+                    refresh(archive, get)
+            self.assertEqual(archive.read_bytes(), original)
+
+            self.assertTrue(refresh(archive, get))
+            revised = json.loads(archive.read_text())
+            self.assertEqual(revised["release"], self.saved["release"])
+            self.assertEqual(revised["series"][0]["points"], revised_points)
 
 
 if __name__ == "__main__":

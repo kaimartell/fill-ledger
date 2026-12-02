@@ -18,5 +18,7 @@ jobs:
         run: python3 -m unittest discover -s tests
       - name: Test calculator
         run: node --test tests/compare.test.js
-      - name: Build site
+      - name: Build production site
+        env:
+          SITE_URL: https://fill-ledger.pages.dev
         run: python3 build.py

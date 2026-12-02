@@ -31,6 +31,10 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(page_count, len(sitemap))
             self.assertEqual(page_count, len(pages))
             self.assertIn(f"Sitemap: {origin}/sitemap.xml", (output / "robots.txt").read_text())
+            self.assertEqual(
+                (output / "BingSiteAuth.xml").read_bytes(),
+                (ROOT / "BingSiteAuth.xml").read_bytes(),
+            )
 
             prices = output / "data/heating-fuel-prices.csv"
             with prices.open(newline="") as stream:
@@ -40,6 +44,8 @@ class BuildTest(unittest.TestCase):
 
             for page in pages:
                 html = page.read_text()
+                route = page.relative_to(output).as_posix().removesuffix("index.html")
+                self.assertIn(f'<link rel="canonical" href="{origin}/{route}">', html)
                 self.assertNotRegex(html, r'<(?:input|select) [^>]*\bname=')
                 for link in re.findall(r'(?:href|src)="([^"]+)"', html):
                     url = urlsplit(link)

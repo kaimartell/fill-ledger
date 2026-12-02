@@ -16,14 +16,33 @@ jobs:
         run: |
           set -eu
           origin=https://fill-ledger.pages.dev
-          for route in / /states/maine/ /method/ /robots.txt /sitemap.xml; do
+          for route in / /states/maine/ /method/; do
             curl -fsSL --max-time 15 --retry 2 --output /dev/null "$origin$route"
           done
-          curl -fsSL --max-time 15 --retry 2 "$origin/status.json" -o status.json
-          python3 - <<'PY'
+          for asset in robots.txt sitemap.xml BingSiteAuth.xml status.json; do
+            curl -fsSL --max-time 15 --retry 2 "$origin/$asset" -o "$asset"
+          done
+          python3 - "$origin" <<'PY'
           from datetime import date, timedelta
           import json
           from pathlib import Path
+          import sys
+          from xml.etree import ElementTree
+
+          origin = sys.argv[1]
+          if f"Sitemap: {origin}/sitemap.xml" not in Path("robots.txt").read_text().splitlines():
+              raise SystemExit("robots.txt does not declare the production sitemap")
+          sitemap = ElementTree.parse("sitemap.xml").getroot()
+          namespace = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+          urls = [element.text for element in sitemap.findall(f"{namespace}url/{namespace}loc")]
+          required = {origin + route for route in ("/", "/states/maine/", "/method/")}
+          if (sitemap.tag != f"{namespace}urlset"
+              or not required.issubset(urls) or len(urls) != len(set(urls))
+              or any(not url or not url.startswith(f"{origin}/") for url in urls)):
+              raise SystemExit("Invalid production sitemap or missing public routes")
+          proof = ElementTree.parse("BingSiteAuth.xml").getroot()
+          if proof.tag != "users" or not proof.findtext("user", "").strip():
+              raise SystemExit("Invalid Bing verification XML")
 
           status = json.loads(Path("status.json").read_text())
           survey = date.fromisoformat(status["latest_survey"])

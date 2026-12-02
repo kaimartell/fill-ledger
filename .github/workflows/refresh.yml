@@ -24,7 +24,9 @@ jobs:
           node --test tests/compare.test.js
       - name: Fetch and validate source history
         run: python3 refresh.py
-      - name: Build validated pages
+      - name: Build validated production pages
+        env:
+          SITE_URL: https://fill-ledger.pages.dev
         run: python3 build.py
       - name: Publish the archive change
         run: |
