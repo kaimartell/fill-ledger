@@ -34,6 +34,10 @@ OIL = "https://www.eia.gov/dnav/pet/PET_PRI_WFR_A_EPD2F_PRS_DPGAL_W.htm"
 PROPANE = "https://www.eia.gov/dnav/pet/PET_PRI_WFR_A_EPLLPA_PRS_DPGAL_W.htm"
 SURVEY = "https://www.eia.gov/petroleum/heatingoilpropane/faq_datausers.php"
 RIGHTS = "https://www.eia.gov/about/copyrights_reuse.php"
+STATE_SURVEYS = {
+    "ME": "https://www1.maine.gov/energy/heating-fuel-prices",
+    "MA": "https://www.mass.gov/info-details/massachusetts-home-heating-fuels-prices",
+}
 
 
 def parse_base(raw):
@@ -110,9 +114,14 @@ def csv_data(model):
 
 
 def shell(title, desc, content, route, base, release, *, model=None, dataset=None):
-    prefix = "../" * len(route.strip("/").split("/")) if route.strip("/") else "./"
-    canonical = base + route if base else ""
-    seo = f'<link rel="canonical" href="{escape(canonical)}"><meta property="og:url" content="{escape(canonical)}">' if base else '<meta name="robots" content="noindex,follow">'
+    if route is None:
+        # Cloudflare may serve this document at a missing URL of any depth.
+        prefix = "/"
+    else:
+        segments = route.strip("/")
+        prefix = "../" * len(segments.split("/")) if segments else "./"
+    canonical = base + route if base and route is not None else ""
+    seo = f'<link rel="canonical" href="{escape(canonical)}"><meta property="og:url" content="{escape(canonical)}">' if canonical else '<meta name="robots" content="noindex,follow">'
     if route == "/" and base == "https://fill-ledger.pages.dev":
         seo += '<meta name="google-site-verification" content="LD92lyF1XmwgBOnWOM5zxcOJWjHwifJhGuU_inhjOyo">'
     if dataset and base:
@@ -257,10 +266,13 @@ def state_page(st, fuels, release, base):
             change=("+" if diff > 0 else "−" if diff < 0 else "") + "$" + fixed(abs(diff))
         rows.append(f'<tr><th scope="row">{lab}</th><td class="num">{dollars(value) if value is not None else "—"}</td><td class="num">{change}</td></tr>')
     text = f'<p class="crumb"><a href="../../index.html">All states</a></p>' + intro(f"{name} heating fuel prices",latest)
+    survey_link = ""
+    if st in STATE_SURVEYS:
+        survey_link = f'<a href="{STATE_SURVEYS[st]}">{name} state survey</a>'
     text += f'''<div class="twocol"><section><h2>State averages</h2><p class="meta">Dollars per gallon</p>
 <table><caption class="sr">{name} residential prices for {day(latest)}</caption><thead><tr><th scope="col">Fuel</th><th class="num" scope="col">Price</th><th class="num" scope="col">Week change</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 <p class="meta">Week change compares surveys seven days apart. A dash means a survey value is unavailable.</p>
-<div class="last-line"><a href="../../data/{slug(st)}.csv" download>Download {name} history (CSV)</a></div></section><aside aria-label="Delivery price comparison">{form({st:fuels},latest,st)}</aside></div>'''
+<div class="last-line"><a href="../../data/{slug(st)}.csv" download>Download {name} history (CSV)</a>{survey_link}</div></section><aside aria-label="Delivery price comparison">{form({st:fuels},latest,st)}</aside></div>'''
     yr = winter_year(latest)
     charts = ''.join(chart(f, fuels[f], yr) for f in FUELS if f in fuels)
     if charts:
@@ -293,6 +305,9 @@ def build(source, target, base=""):
     shutil.copyfile(ROOT/"BingSiteAuth.xml", target/"BingSiteAuth.xml")
     write(target/"index.html",index_page(model,release,base))
     write(target/"method/index.html",method(release,base,model))
+    missing = '<div class="intro"><h1>Page not found</h1><p><a href="/">Browse state fuel prices</a></p></div>'
+    write(target/"404.html", shell("Page not found", "Find state fuel prices on Fill Ledger.",
+                                  missing, None, base, release))
     write(target/"data/heating-fuel-prices.csv",csv_data(model))
     write(target/"status.json", json.dumps({"release": release, "latest_survey": coverage(model)}) + "\n")
     paths=["/","/method/"]

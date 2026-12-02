@@ -27,7 +27,7 @@ class BuildTest(unittest.TestCase):
             page_count = build(source, output, origin)
 
             sitemap = ET.parse(output / "sitemap.xml").getroot()
-            pages = list(output.rglob("*.html"))
+            pages = list(output.rglob("index.html"))
             self.assertEqual(page_count, len(sitemap))
             self.assertEqual(page_count, len(pages))
             self.assertIn(f"Sitemap: {origin}/sitemap.xml", (output / "robots.txt").read_text())
@@ -51,6 +51,27 @@ class BuildTest(unittest.TestCase):
                     url = urlsplit(link)
                     if not url.scheme and url.path:
                         self.assertTrue((page.parent / url.path).is_file(), f"{page}: {link}")
+
+    def test_missing_page_and_state_survey_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            build(ROOT / "data/history.json", output, "https://example.com")
+            error = (output / "404.html").read_text()
+            self.assertIn("Page not found", error)
+            self.assertIn('content="noindex,follow"', error)
+            self.assertNotIn('rel="canonical"', error)
+            self.assertNotIn("/404", (output / "sitemap.xml").read_text())
+            for link in re.findall(r'(?:href|src)="([^"]+)"', error):
+                path = urlsplit(link).path
+                if path:
+                    self.assertTrue(path.startswith("/"), link)
+                    self.assertTrue((output / path.lstrip("/")).exists(), link)
+            for slug, name, url in (
+                ("maine", "Maine", "https://www1.maine.gov/energy/heating-fuel-prices"),
+                ("massachusetts", "Massachusetts", "https://www.mass.gov/info-details/massachusetts-home-heating-fuels-prices"),
+            ):
+                page = (output / "states" / slug / "index.html").read_text()
+                self.assertIn(f'<a href="{url}">{name} state survey</a>', page)
 
     def test_preview_disables_indexing(self):
         with tempfile.TemporaryDirectory() as directory:
