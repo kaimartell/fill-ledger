@@ -1,0 +1,133 @@
+name: Fill Ledger browser review
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    if: github.head_ref == 'director/fill-ledger-browser-review' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build reviewed snapshot
+        env:
+          SITE_URL: https://fill-ledger.pages.dev
+        run: python3 build.py
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install chromium --with-deps
+      - name: Capture desktop and mobile release pages
+        run: |
+          set -eu
+          python3 -m http.server 8700 --bind 127.0.0.1 --directory dist > preview.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --show-error --retry 5 --retry-connrefused --fail http://127.0.0.1:8700/ > /dev/null
+          mkdir -p screenshots
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { chromium } from 'playwright'
+          const browser = await chromium.launch()
+          const routes = {
+            maine: ['/states/maine/', 'Maine state survey'],
+            massachusetts: ['/states/massachusetts/', 'Massachusetts state survey'],
+            missing: ['/404.html', 'Browse state fuel prices'],
+          }
+          try {
+            for (const [device, width] of [['desktop', 1200], ['mobile', 390]]) {
+              const page = await browser.newPage({ viewport: { width, height: 840 } })
+              for (const [name, [route, label]] of Object.entries(routes)) {
+                const response = await page.goto('http://127.0.0.1:8700' + route)
+                assert.equal(response.status(), 200)
+                assert.equal(await page.locator('h1').count(), 1)
+                assert.equal(await page.getByRole('link', { name: label, exact: true }).count(), 1)
+                assert.equal(await page.evaluate(() => document.styleSheets.length), 1)
+                assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+                await page.keyboard.press('Tab')
+                assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Skip to content')
+                await page.screenshot({ path: 'screenshots/' + name + '-' + device + '.png' })
+                const jpeg = await page.screenshot({ type: 'jpeg', quality: 42, scale: 'css' })
+                const pieces = jpeg.toString('base64').match(/.{1,2048}/g)
+                for (const [index, piece] of pieces.entries()) {
+                  console.log('FL_PREVIEW:' + name + '-' + device + ':' + index + ':' + pieces.length + ':' + piece)
+                }
+              }
+              await page.close()
+            }
+          } finally {
+            await browser.close()
+          }
+          JS
+      - name: Retain review screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: fill-ledger-browser-review
+          path: screenshots/
+          retention-days: 2
+          if-no-files-found: error
+
+      - name: Probe anonymous production routes
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          from subprocess import check_output
+          import json
+          import xml.etree.ElementTree as ET
+
+          root = 'https://fill-ledger.pages.dev'
+          ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+          expected = [url.text for url in ET.parse('dist/sitemap.xml').findall(f'.//{ns}loc')]
+
+          def fetch(url):
+              response = check_output([
+                  'curl', '--silent', '--show-error', '--location',
+                  '--max-time', '12', '--write-out', '\n%{http_code}', url,
+              ]).decode('utf-8')
+              body, code = response.rsplit('\n', 1)
+              return int(code), body
+
+          def check(url):
+              code, body = fetch(url)
+              return code == 200 and f'<link rel="canonical" href="{url}">' in body
+
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              all_intended = list(pool.map(check, expected))
+          code, xml = fetch(root + '/sitemap.xml')
+          print('Public sitemap response:', code, repr(xml[:120]), flush=True)
+          if code != 200:
+              raise SystemExit('Public sitemap returned HTTP ' + str(code))
+          live_routes = [node.text for node in ET.fromstring(xml).findall(f'.//{ns}loc')]
+          print('Intended route HTTP 200 and canonical count:', sum(all_intended), '/', len(expected), flush=True)
+          print('Sitemap HTTP status and route match:', code, live_routes == expected, flush=True)
+          assert code == 200 and all(all_intended) and live_routes == expected
+          failures = []
+          for route in ('/fill-ledger-health-missing/', '/states/fill-ledger-health-missing/'):
+              code, body = fetch(root + route)
+              print(route, code, 'error page:', 'Page not found' in body, flush=True)
+              if code != 404 or 'Page not found' not in body:
+                  failures.append(route)
+          for route, link in (
+              ('/states/maine/', 'https://www1.maine.gov/energy/heating-fuel-prices'),
+              ('/states/massachusetts/', 'https://www.mass.gov/info-details/massachusetts-home-heating-fuels-prices'),
+          ):
+              code, body = fetch(root + route)
+              print(route, code, 'state survey link:', link in body, flush=True)
+              if code != 200 or link not in body:
+                  failures.append(route)
+          code, body = fetch(root + '/status.json')
+          print('Public archive status:', code, body.strip(), flush=True)
+          assert code == 200 and json.loads(body) == json.loads(Path('dist/status.json').read_text())
+          if failures:
+              raise SystemExit('Production smoke checks pending for: ' + ', '.join(failures))
+          print('Anonymous production smoke checks passed.', flush=True)
+          PY
